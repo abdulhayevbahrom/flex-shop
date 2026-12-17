@@ -34,8 +34,11 @@
       .maintenance-icon { font-size: 48px; }
       .maintenance-card h1 { margin: 18px 0 10px; font-size: 30px; }
       .maintenance-card p { margin: 0; color: #929cab; line-height: 1.65; }
-      .maintenance-card button {
+      .maintenance-card button, .maintenance-card a {
+        display: inline-block;
         margin-top: 26px;
+        margin-left: 6px;
+        margin-right: 6px;
         padding: 13px 20px;
         border: 0;
         border-radius: 12px;

@@ -40,6 +40,8 @@ export const adminApi = {
   deletePackage: (id) => request(`/packages/${id}`, { method: "DELETE" }),
   botStatus: () => request("/bot"),
   setBotStatus: (enabled) => request("/bot", { method: "PATCH", body: JSON.stringify({ enabled }) }),
+  channelSettings: () => request("/channel"),
+  setChannelSettings: (channel) => request("/channel", { method: "PATCH", body: JSON.stringify(channel) }),
   orders: (params = {}) => request(`/orders?${new URLSearchParams(params)}`),
   order: (id) => request(`/orders/${id}`),
   topUp: (id) => request(`/top-ups/${id}`),

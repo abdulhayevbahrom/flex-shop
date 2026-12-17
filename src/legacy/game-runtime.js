@@ -110,11 +110,19 @@ const D = {
   ],
   ok: ["Balans to'ldirildi", "Баланс пополнен"],
   succ: ["Muvaffaqiyatli harid qilindi!", "Покупка успешно совершена!"],
+  orderPending: ["Buyurtma qabul qilindi. Holatini Tarix bo‘limida kuzating.", "Заказ принят. Следите за его статусом в Истории."],
+  orderReview: ["Buyurtma qo‘lda tekshirilmoqda. Qayta xarid qilmang, yordam xizmatiga murojaat qiling.", "Заказ проверяется вручную. Не оформляйте его повторно, обратитесь в поддержку."],
+  orderRefunded: ["Buyurtma bajarilmadi, mablag‘ balansga qaytarildi.", "Заказ не выполнен, средства возвращены на баланс."],
+  orderFailed: ["Buyurtma bajarilmadi. Holatini Tarix bo‘limida tekshiring.", "Заказ не выполнен. Проверьте его статус в Истории."],
   topH: ["To'ldirish", "Пополнение"],
   pid6: ["Player ID kamida 6 ta raqam bo'lsin", "Player ID — минимум 6 цифр"],
   unv: [
     "Username @ bilan boshlansin (kamida 5 belgi)",
     "Username должен начинаться с @ (мин. 5 символов)",
+  ],
+  unconfirmed: [
+    "Username formati to‘g‘ri, lekin yetkazib beruvchi akkauntni tasdiqlay olmadi. Xarid qilishdan oldin username’ni diqqat bilan tekshiring.",
+    "Формат username верный, но поставщик не смог подтвердить аккаунт. Внимательно проверьте username перед покупкой.",
   ],
   fnd: ["topildi", "найден"],
   unf: ["Topilmadi", "Не найден"],
@@ -153,6 +161,7 @@ let warn = "",
   topUpPollTimer,
   cur = "home";
 let verifiedTelegramUsername = "";
+let verifiedTelegramAccount = false;
 let verifiedPlayerName = "";
 let isAdmin = false;
 
@@ -285,6 +294,7 @@ async function loadOrders() {
   try {
     const result = await window.__FLEX_API__.getOrders();
     serverOrders = result.items ?? [];
+    reconcilePremiumOrderKeys(serverOrders);
     upd();
   } catch (_) {}
 }
@@ -302,7 +312,8 @@ async function loadProducts() {
       return [amount, Number(item.priceUzs), String(item.id), item.name];
     }).filter(([amount, price]) => amount > 0 && Number.isFinite(price));
     PR = (catalog.telegramPremium ?? []).map((item) => [Number(item.months), Number(item.priceUzs)])
-      .filter(([months, price]) => [3, 6, 12].includes(months) && Number.isFinite(price));
+      .filter(([months, price]) => Number.isSafeInteger(months) && months > 0 && Number.isFinite(price) && price > 0)
+      .sort(([a], [b]) => a - b);
   } catch (_) {
     UC = [];
     PR = [];
@@ -420,14 +431,13 @@ function products() {
         `<button class="btn pc ${sel === i ? "sel" : ""}" onclick="pick(${i})"><div class="pi">${ucArt(ucImageIndex(u), "uc-package-image")}</div><div class="p1">${u} UC</div><div class="p2">${fm(p)}</div></button>`,
     ).join("")
     : `<div class="glass mu text-sm text-center py-8 px-4 col-span-3">${t("nop")}</div>`;
-  const oneMonth = `<div class="glass w-full rounded-2xl p-5 flex items-center justify-between gap-3" style="box-shadow:inset 0 0 0 1px rgba(245,196,81,.45),0 0 18px rgba(245,196,81,.18)"><div class="flex items-center gap-3 min-w-0">${star}<div class="min-w-0"><div class="text-2xl font-bold" style="color:#F5C451">1 ${t("mo")}</div><div class="text-sm" style="color:#A78BFA">Telegram Premium</div></div></div><div class="flex flex-col items-end gap-2 shrink-0"><div class="font-bold whitespace-nowrap">${fm(48000)}</div><a class="btn gold rounded-xl px-3 py-2 text-xs whitespace-nowrap" href="https://t.me/bgpencil?text=${encodeURIComponent("Assalomu alaykum, 48 000 UZS narxdagi 1 oylik Telegram Premium sotib olmoqchiman")}" target="_blank" rel="noopener">${L ? "Написать админу" : "Adminga yozish"}</a></div></div>`;
-  const apiPlans = PR.length
+  const premiumPlans = PR.length
     ? PR.map(
       ([m, p]) =>
-        `<button class="btn glass w-full rounded-2xl p-5 flex items-center justify-between text-left" style="box-shadow:inset 0 0 0 1px rgba(167,139,250,.4),0 0 18px rgba(139,92,246,.25)" onclick="openPremiumRecipient(${m},${p})"><div class="flex items-center gap-3">${star}<div><div class="text-2xl font-bold" style="color:#DDD6FE">${m} ${t("mo")}</div><div class="text-sm" style="color:#A78BFA">Telegram Premium</div></div></div><div class="font-bold">${fm(p)}</div></button>`,
+        `<button class="btn glass w-full rounded-2xl p-5 flex items-center justify-between text-left" style="box-shadow:${m === 1 ? "inset 0 0 0 1px rgba(245,196,81,.45),0 0 18px rgba(245,196,81,.18)" : "inset 0 0 0 1px rgba(167,139,250,.4),0 0 18px rgba(139,92,246,.25)"}" onclick="openPremiumRecipient(${m},${p})"><div class="flex items-center gap-3">${star}<div><div class="text-2xl font-bold" style="color:${m === 1 ? "#F5C451" : "#DDD6FE"}">${m} ${t("mo")}</div><div class="text-sm" style="color:#A78BFA">Telegram Premium</div></div></div><div class="font-bold">${fm(p)}</div></button>`,
     ).join("")
     : `<div class="glass mu text-sm text-center py-8 px-4">${t("nop")}</div>`;
-  $("#pg").innerHTML = oneMonth + apiPlans;
+  $("#pg").innerHTML = premiumPlans;
 }
 /* floating stars */
 $("#sky").innerHTML += Array.from(
@@ -558,14 +568,15 @@ async function verifyPremiumRecipient(useSelf) {
   try {
     const result = await window.__FLEX_API__.verifyTelegramUser(username);
     const profile = result.profile;
-    const verified = profile.username || username;
+    const verified = /^@[A-Za-z0-9_]{5,}$/.test(profile.username) ? profile.username : username;
     const { months, price } = selectedPremium;
     verifiedTelegramUsername = String(verified).toLowerCase();
+    verifiedTelegramAccount = profile.verified === true;
     buy(`Premium ${months} {mo}`, price, [["unl", verified]], {
       type: "telegram_premium",
       months,
       telegramUsername: verified,
-    });
+    }, verifiedTelegramAccount);
   } catch (error) {
     if (statusBox) statusBox.innerHTML = `<div class="p-3 rounded-xl text-sm font-bold" style="background:rgba(239,68,68,.12);color:var(--er)">${esc(error?.code === "TELEGRAM_USER_NOT_FOUND" ? t("unf") : error?.message || t("uerr"))}</div>`;
   }
@@ -575,15 +586,20 @@ async function vu() {
   if (!/^@[A-Za-z0-9_]{5,}$/.test(v)) return toast(t("unv"));
   const button = $("#un").nextElementSibling;
   verifiedTelegramUsername = "";
+  verifiedTelegramAccount = false;
   button.disabled = true;
   button.textContent = "...";
   if ($("#ur")) $("#ur").innerHTML = "";
   try {
     const result = await window.__FLEX_API__.verifyTelegramUser(v);
     const profile = result.profile;
-    verifiedTelegramUsername = profile.username.toLowerCase();
+    const username = /^@[A-Za-z0-9_]{5,}$/.test(profile.username) ? profile.username : v;
+    verifiedTelegramUsername = username.toLowerCase();
+    verifiedTelegramAccount = profile.verified === true;
     $("#ur").innerHTML =
-      `<div class="mt-3 p-3 rounded-xl font-bold" style="background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.5);color:var(--ok)"><div>${esc(profile.name || profile.username)}</div><div class="text-sm" style="opacity:.8">${esc(profile.username)} ✅ ${t("fnd")}</div></div>`;
+      verifiedTelegramAccount
+        ? `<div class="mt-3 p-3 rounded-xl font-bold" style="background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.5);color:var(--ok)"><div>${esc(profile.name || username)}</div><div class="text-sm" style="opacity:.8">${esc(username)} ✅ ${t("fnd")}</div></div>`
+        : `<div class="mt-3 p-3 rounded-xl text-sm" style="background:rgba(245,196,81,.12);border:1px solid rgba(245,196,81,.55);color:var(--gd)"><div class="font-bold">${esc(username)}</div><div class="mt-1">${t("unconfirmed")}</div></div>`;
   } catch (error) {
     const message = error?.code === "TELEGRAM_USER_NOT_FOUND" ? t("unf") : t("uerr");
     $("#ur").innerHTML =
@@ -596,8 +612,8 @@ async function vu() {
 
 /* BALANCE LOGIC: user_balance >= product_price -> success, otherwise top-up flow */
 let PB = null;
-function buy(name, price, rows, payload) {
-  PB = { name, price, rows: rows || [], payload };
+function buy(name, price, rows, payload, recipientVerified = true) {
+  PB = { name, price, rows: rows || [], payload, recipientVerified };
   if (bal >= price) return confirmBuy();
   lack(price - bal);
 }
@@ -617,13 +633,100 @@ function buyP(m, p) {
     type: "telegram_premium",
     months: m,
     telegramUsername: v,
-  });
+  }, verifiedTelegramAccount);
+}
+function premiumVerificationWarning() {
+  return PB?.payload?.type === "telegram_premium" && !PB.recipientVerified
+    ? `<div class="p-3 mt-3 rounded-xl text-sm" style="background:rgba(245,196,81,.12);border:1px solid rgba(245,196,81,.55);color:var(--gd)">${t("unconfirmed")}</div>`
+    : "";
+}
+const premiumOrderKeys = new Map();
+const premiumTerminalStatuses = new Set(["completed", "refunded", "failed", "cancelled"]);
+function premiumOrderStorageKey(payload) {
+  return `flex-shop:premium-order:${U.id}:${payload.months}:${String(payload.telegramUsername).toLowerCase()}`;
+}
+function readPremiumOrderRecord(storageKey) {
+  const cached = premiumOrderKeys.get(storageKey);
+  if (cached) return cached;
+  let raw;
+  try { raw = localStorage.getItem(storageKey); } catch (_) {}
+  if (!raw) return null;
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch (_) { parsed = { key: raw }; }
+  if (!parsed || typeof parsed.key !== "string" || !parsed.key) return null;
+  const record = { key: parsed.key, orderId: typeof parsed.orderId === "string" ? parsed.orderId : "" };
+  premiumOrderKeys.set(storageKey, record);
+  return record;
+}
+function savePremiumOrderRecord(storageKey, record) {
+  premiumOrderKeys.set(storageKey, record);
+  try { localStorage.setItem(storageKey, JSON.stringify(record)); } catch (_) {}
+}
+function clearPremiumOrderRecord(storageKey) {
+  premiumOrderKeys.delete(storageKey);
+  try { localStorage.removeItem(storageKey); } catch (_) {}
+}
+function reconcilePremiumOrderKeys(orders) {
+  const prefix = `flex-shop:premium-order:${U.id}:`;
+  const keys = new Set(premiumOrderKeys.keys());
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix)) keys.add(key);
+    }
+  } catch (_) {}
+  const ordersById = new Map(orders.map((order) => [String(order.id), order]));
+  for (const storageKey of keys) {
+    if (!storageKey.startsWith(prefix)) continue;
+    const orderId = readPremiumOrderRecord(storageKey)?.orderId;
+    if (orderId && premiumTerminalStatuses.has(ordersById.get(orderId)?.status)) {
+      clearPremiumOrderRecord(storageKey);
+    }
+  }
+}
+async function premiumIdempotencyKey(payload) {
+  const storageKey = premiumOrderStorageKey(payload);
+  let record = readPremiumOrderRecord(storageKey);
+  if (record?.orderId) {
+    try {
+      const { order } = await window.__FLEX_API__.getOrder(record.orderId);
+      if (premiumTerminalStatuses.has(order?.status)) {
+        clearPremiumOrderRecord(storageKey);
+        record = null;
+      }
+    } catch (_) {}
+  }
+  if (!record) {
+    record = { key: window.crypto.randomUUID(), orderId: "" };
+    savePremiumOrderRecord(storageKey, record);
+  }
+  return record.key;
+}
+function rememberPremiumOrder(payload, order) {
+  const storageKey = premiumOrderStorageKey(payload);
+  if (premiumTerminalStatuses.has(order?.status)) return clearPremiumOrderRecord(storageKey);
+  if (!order?.id) return;
+  const record = readPremiumOrderRecord(storageKey);
+  if (record) savePremiumOrderRecord(storageKey, { ...record, orderId: String(order.id) });
 }
 function confirmBuy() {
   const { name, price, rows } = PB;
   sheet(
-    `<div class="text-center"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#F5C451" stroke-width="2" stroke-linecap="round" style="margin:0 auto"><circle cx="12" cy="12" r="10"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/></svg><h3 class="text-xl font-bold mt-3">${t("cfT")}</h3></div><div class="glass p-3 mt-4 text-sm space-y-2"><div class="flex justify-between gap-3"><span class="mu">${t("cfX")}</span><b>${tn(name)}</b></div>${rows.map((r) => `<div class="flex justify-between gap-3"><span class="mu">${t(r[0])}</span><b>${r[1]}</b></div>`).join("")}<div class="flex justify-between gap-3"><span class="mu">${t("cfA")}</span><b style="color:var(--gd)">${fm(price)}</b></div><div class="flex justify-between gap-3"><span class="mu">${t("cfL")}</span><b>${fm(bal - price)}</b></div></div><button id="buy-confirm" class="btn gold w-full rounded-xl py-3 mt-4" onclick="doBuy()">${t("yes")}</button><button class="btn w-full rounded-xl py-3 mt-2 mu" onclick="cl()">${t("cancel")}</button>`,
+    `<div class="text-center"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#F5C451" stroke-width="2" stroke-linecap="round" style="margin:0 auto"><circle cx="12" cy="12" r="10"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/></svg><h3 class="text-xl font-bold mt-3">${t("cfT")}</h3></div><div class="glass p-3 mt-4 text-sm space-y-2"><div class="flex justify-between gap-3"><span class="mu">${t("cfX")}</span><b>${tn(name)}</b></div>${rows.map((r) => `<div class="flex justify-between gap-3"><span class="mu">${t(r[0])}</span><b>${r[1]}</b></div>`).join("")}<div class="flex justify-between gap-3"><span class="mu">${t("cfA")}</span><b style="color:var(--gd)">${fm(price)}</b></div><div class="flex justify-between gap-3"><span class="mu">${t("cfL")}</span><b>${fm(bal - price)}</b></div></div>${premiumVerificationWarning()}<button id="buy-confirm" class="btn gold w-full rounded-xl py-3 mt-4" onclick="doBuy()">${t("yes")}</button><button class="btn w-full rounded-xl py-3 mt-2 mu" onclick="cl()">${t("cancel")}</button>`,
   );
+}
+function premiumPurchaseResult(order, name, price) {
+  const status = order?.status || "processing";
+  const completed = status === "completed";
+  const failed = ["refunded", "failed", "cancelled"].includes(status);
+  const color = failed ? "#ef4444" : completed ? "#22c55e" : "#F5C451";
+  const icon = failed
+    ? '<path d="M15 9l-6 6M9 9l6 6"/>'
+    : completed ? '<path d="M7.5 12.5l3 3 6-6.5"/>'
+      : '<path d="M12 6v6l4 2"/>';
+  const title = completed ? t("succ") : status === "manual_review" ? t("orderReview")
+    : status === "refunded" ? t("orderRefunded") : failed ? t("orderFailed") : t("orderPending");
+  return `<div class="text-center"><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" style="filter:drop-shadow(0 0 10px ${color});margin:0 auto"><circle cx="12" cy="12" r="10"/>${icon}</svg><h3 class="text-xl font-bold mt-3">${title}</h3><p class="mu mt-2">${tn(name)} — ${fm(price)}</p><p class="mu mt-2">${esc(status)}</p></div><button class="btn gold w-full rounded-xl py-3 mt-4" onclick="cl();nav('home')">${t("close")}</button>`;
 }
 async function doBuy() {
   const { name, price, payload } = PB;
@@ -633,15 +736,22 @@ async function doBuy() {
   button.disabled = true;
   button.textContent = "...";
   try {
-    const result = await window.__FLEX_API__.createOrder(payload);
+    const premiumOrder = payload.type === "telegram_premium";
+    const idempotencyKey = premiumOrder ? await premiumIdempotencyKey(payload) : undefined;
+    const result = await window.__FLEX_API__.createOrder(payload, idempotencyKey);
+    const order = result.order;
+    if (premiumOrder) rememberPremiumOrder(payload, order);
     await loadCurrentProfile();
     await loadTopUps();
     await loadOrders();
-    const order = result.order;
-    sheet(
-      `<div class="text-center"><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2" stroke-linecap="round" style="filter:drop-shadow(0 0 10px #22c55e);margin:0 auto"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.500l3 3 6-6.500"/></svg><h3 class="text-xl font-bold mt-3">${t("succ")}</h3><p class="mu mt-2">${tn(name)} — ${fm(price)}</p><p class="mu mt-2">${esc(order?.status || "processing")}</p></div><button class="btn gold w-full rounded-xl py-3 mt-4" onclick="cl();nav('home')">${t("close")}</button>`,
-    );
+    const latestOrder = premiumOrder ? serverOrders.find((item) => item.id === order?.id) || order : order;
+    sheet(premiumOrder ? premiumPurchaseResult(latestOrder, name, price)
+      : `<div class="text-center"><svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="#22c55e" stroke-width="2" stroke-linecap="round" style="filter:drop-shadow(0 0 10px #22c55e);margin:0 auto"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.500l3 3 6-6.500"/></svg><h3 class="text-xl font-bold mt-3">${t("succ")}</h3><p class="mu mt-2">${tn(name)} — ${fm(price)}</p><p class="mu mt-2">${esc(order?.status || "processing")}</p></div><button class="btn gold w-full rounded-xl py-3 mt-4" onclick="cl();nav('home')">${t("close")}</button>`);
   } catch (error) {
+    if (payload.type === "telegram_premium" && [400, 401, 402, 403, 404, 422].includes(error?.status)) {
+      const storageKey = premiumOrderStorageKey(payload);
+      if (!readPremiumOrderRecord(storageKey)?.orderId) clearPremiumOrderRecord(storageKey);
+    }
     await loadCurrentProfile();
     sheet(`<div class="text-center"><svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" style="margin:0 auto"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg><h3 class="text-xl font-bold mt-3">${t("uerr")}</h3><p class="mu mt-2">${esc(error?.message || t("uerr"))}</p></div><button class="btn gold w-full rounded-xl py-3 mt-4" onclick="cl()">${t("close")}</button>`);
   }
@@ -649,6 +759,7 @@ async function doBuy() {
 function lack(m) {
   sheet(`<div class="text-center"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#F5C451" stroke-width="2" stroke-linecap="round" style="margin:0 auto"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg><h3 class="text-xl font-bold mt-2">${t("lack")}</h3>
 <p class="mu mt-2">${t("miss")}</p><div class="text-2xl font-bold my-2" style="color:var(--gd)">${fm(m)}</div></div>
+${premiumVerificationWarning()}
 <button class="btn gold w-full rounded-xl py-3 mt-3" onclick="topSheet(${m})">${t("dep")}</button><button class="btn w-full rounded-xl py-3 mt-2 mu" onclick="cl()">${t("cancel")}</button>`);
 }
 
@@ -800,7 +911,7 @@ function orderStatusLabel(value) {
   const labels = {
     awaiting_payment: ["To'lov kutilmoqda", "Ожидает оплаты"], created: ["Yaratildi", "Создан"],
     processing: ["Bajarilmoqda", "Выполняется"], partial: ["Qisman bajarildi", "Выполнен частично"],
-    manual_review: ["Tekshirilmoqda", "Проверяется"], completed: ["Bajarildi", "Выполнен"],
+    manual_review: ["Tekshirilmoqda", "Проверяется"], refunding: ["Pul qaytarilmoqda", "Возврат выполняется"], completed: ["Bajarildi", "Выполнен"],
     failed: ["Xato", "Ошибка"], refunded: ["Pul qaytarildi", "Возврат"], cancelled: ["Bekor qilindi", "Отменён"],
   };
   return labels[value]?.[L] || value || "—";
@@ -940,6 +1051,7 @@ $("#cid").addEventListener("input", () => {
 });
 $("#un")?.addEventListener("input", () => {
   verifiedTelegramUsername = "";
+  verifiedTelegramAccount = false;
   if ($("#ur")) $("#ur").innerHTML = "";
 });
 avatars();

@@ -115,17 +115,25 @@ function PackagesPage() {
 
 function BotPage() {
   const [enabled, setEnabled] = useState(null); const [busy, setBusy] = useState(false);
+  const [channel, setChannel] = useState({ enabled: false, chatId: "", url: "" });
+  const [channelBusy, setChannelBusy] = useState(false);
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
-  async function load() { try { const r = await adminApi.botStatus(); setEnabled(r.enabled); } catch (e) { setError(e.message); } }
+  async function load() { try { const [bot, setting] = await Promise.all([adminApi.botStatus(), adminApi.channelSettings()]); setEnabled(bot.enabled); setChannel(setting.channel); } catch (e) { setError(e.message); } }
   useEffect(() => { load(); }, []);
   async function toggle(next) {
     setBusy(true); setError(""); setNotice("");
     try { const r = await adminApi.setBotStatus(next); setEnabled(r.enabled); if (r.broadcastStarted) setNotice("Bot ishga tushgani haqidagi xabar mijozlarga yuborilmoqda."); }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   }
+  async function saveChannel() {
+    setChannelBusy(true); setError(""); setNotice("");
+    try { const result = await adminApi.setChannelSettings(channel); setChannel(result.channel); setNotice("Majburiy kanal sozlamasi saqlandi."); }
+    catch (e) { setError(e.message); } finally { setChannelBusy(false); }
+  }
   return <><PageTitle title="Bot boshqaruvi" text="Do‘kon holati va texnik ishlarni boshqaring."/>
     {error && <ErrorBox text={error} close={() => setError("")}/>}{notice && <div className="admin-alert success"><Icon name="check" size={16}/>{notice}</div>}
     <section className="panel bot-settings"><div className="panel-heading"><Icon name="power" size={17}/><h2>Ishlash holati</h2></div><div className="bot-status-row"><span className={`bot-status-icon ${enabled ? "online" : "offline"}`}><Icon name="bot" size={23}/></span><div className="bot-status-copy"><strong>{enabled === null ? "Holat tekshirilmoqda…" : enabled ? "Bot faol" : "Texnik ishlar"}<span className={`status-dot ${enabled ? "online" : "offline"}`}/></strong><p>{enabled ? "Mijozlar do‘konga kirib, xarid qilishlari mumkin." : "Mijozlarga texnik ishlar haqidagi xabar ko‘rsatiladi."}</p></div><div className="bot-toggle"><span>{busy ? "Saqlanmoqda…" : enabled ? "Yoqilgan" : "O‘chirilgan"}</span><Toggle checked={enabled} disabled={busy || enabled === null} label="Botni yoqish yoki o‘chirish" onChange={toggle}/></div></div></section>
+    <section className="panel bot-settings channel-settings"><div className="panel-heading"><Icon name="bot" size={17}/><h2>Majburiy kanal</h2></div><div className="channel-settings-body"><p>Bot kanalga administrator sifatida qo‘shilgan bo‘lishi kerak. Ochiq kanal uchun @username, yopiq kanal uchun -100 bilan boshlanuvchi ID va taklif havolasini kiriting.</p><label>Kanal username yoki ID<input value={channel.chatId} onChange={(e) => setChannel((old) => ({ ...old, chatId: e.target.value }))} placeholder="@kanal yoki -1001234567890"/></label><label>Kanal havolasi<input value={channel.url} onChange={(e) => setChannel((old) => ({ ...old, url: e.target.value }))} placeholder="https://t.me/kanal"/></label><div className="channel-settings-actions"><label><input type="checkbox" checked={channel.enabled} onChange={(e) => setChannel((old) => ({ ...old, enabled: e.target.checked }))}/> Majburiy a’zolik yoqilgan</label><button type="button" disabled={channelBusy} onClick={saveChannel}>{channelBusy ? "Saqlanmoqda…" : "Saqlash"}</button></div></div></section>
     <div className="bot-info-grid"><article><span className="info-icon amber"><Icon name="alert" size={17}/></span><h3>Texnik ishlar rejimi</h3><p>Bot o‘chirilganda mijozlar texnik ishlar haqidagi oynani ko‘radi. Joriy to‘lovlar qayta ishlanishda davom etadi.</p></article><article><span className="info-icon blue"><Icon name="bot" size={17}/></span><h3>Avtomatik xabarnoma</h3><p>Bot qayta yoqilganda foydalanuvchilarga do‘kon ishga tushgani haqida Telegram xabari yuboriladi.</p></article></div>
   </>;
 }

@@ -8,6 +8,7 @@ const statusLabels = {
   processing: "Bajarilmoqda",
   partial: "Qisman bajarildi",
   manual_review: "Qo‘lda tekshiriladi",
+  refunding: "Pul qaytarilmoqda",
   completed: "Bajarildi",
   failed: "Xato",
   refunded: "Qaytarildi",

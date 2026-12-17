@@ -36,9 +36,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ username }),
     }),
-  createOrder: (payload) =>
+  createOrder: (payload, idempotencyKey) =>
     request("/api/orders", {
       method: "POST",
+      ...(idempotencyKey ? { headers: { "Idempotency-Key": idempotencyKey } } : {}),
       body: JSON.stringify(payload),
     }),
   getOrders: () => request("/api/orders?limit=100"),
