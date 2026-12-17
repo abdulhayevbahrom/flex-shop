@@ -311,7 +311,7 @@ async function loadProducts() {
       const amount = ucAmountFromName(item.name);
       return [amount, Number(item.priceUzs), String(item.id), item.name];
     }).filter(([amount, price]) => amount > 0 && Number.isFinite(price));
-    PR = (catalog.telegramPremium ?? []).map((item) => [Number(item.months), Number(item.priceUzs)])
+    PR = (catalog.telegramPremium ?? []).map((item) => [Number(item.months), Number(item.priceUzs), item.manual === true])
       .filter(([months, price]) => Number.isSafeInteger(months) && months > 0 && Number.isFinite(price) && price > 0)
       .sort(([a], [b]) => a - b);
   } catch (_) {
@@ -433,8 +433,10 @@ function products() {
     : `<div class="glass mu text-sm text-center py-8 px-4 col-span-3">${t("nop")}</div>`;
   const premiumPlans = PR.length
     ? PR.map(
-      ([m, p]) =>
-        `<button class="btn glass w-full rounded-2xl p-5 flex items-center justify-between text-left" style="box-shadow:${m === 1 ? "inset 0 0 0 1px rgba(245,196,81,.45),0 0 18px rgba(245,196,81,.18)" : "inset 0 0 0 1px rgba(167,139,250,.4),0 0 18px rgba(139,92,246,.25)"}" onclick="openPremiumRecipient(${m},${p})"><div class="flex items-center gap-3">${star}<div><div class="text-2xl font-bold" style="color:${m === 1 ? "#F5C451" : "#DDD6FE"}">${m} ${t("mo")}</div><div class="text-sm" style="color:#A78BFA">Telegram Premium</div></div></div><div class="font-bold">${fm(p)}</div></button>`,
+      ([m, p, manual]) =>
+        manual
+          ? `<div class="glass w-full rounded-2xl p-5 flex items-center justify-between gap-3" style="box-shadow:inset 0 0 0 1px rgba(245,196,81,.45),0 0 18px rgba(245,196,81,.18)"><div class="flex items-center gap-3">${star}<div><div class="text-2xl font-bold" style="color:#F5C451">1 ${t("mo")}</div><div class="text-sm" style="color:#A78BFA">Telegram Premium</div></div></div><div class="flex flex-col items-end gap-2"><b>${fm(p)}</b><a class="btn gold rounded-xl px-3 py-2 text-xs whitespace-nowrap" href="https://t.me/FlexShopAd?text=${encodeURIComponent(`Assalomu alaykum, ${fm(p)} narxdagi 1 oylik Telegram Premium sotib olmoqchiman`)}" target="_blank" rel="noopener">${L ? "Написать админу" : "Adminga yozish"}</a></div></div>`
+          : `<button class="btn glass w-full rounded-2xl p-5 flex items-center justify-between text-left" style="box-shadow:inset 0 0 0 1px rgba(167,139,250,.4),0 0 18px rgba(139,92,246,.25)" onclick="openPremiumRecipient(${m},${p})"><div class="flex items-center gap-3">${star}<div><div class="text-2xl font-bold" style="color:#DDD6FE">${m} ${t("mo")}</div><div class="text-sm" style="color:#A78BFA">Telegram Premium</div></div></div><div class="font-bold">${fm(p)}</div></button>`,
     ).join("")
     : `<div class="glass mu text-sm text-center py-8 px-4">${t("nop")}</div>`;
   $("#pg").innerHTML = premiumPlans;
